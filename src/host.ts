@@ -45,6 +45,12 @@ interface ToolExecutionLike {
   readonly name: string
   readonly arguments: unknown
   readonly agent?: AgentLike
+  /** Present when the call runs on a non-local execution host. */
+  readonly host?: unknown
+}
+
+interface WebPeerLike {
+  readonly principal?: { readonly kind?: unknown }
 }
 
 interface HttpRequestLike {
@@ -90,6 +96,7 @@ interface OpenCall {
 export function installCapture(ctx: Context, engine: RewindEngine): void {
   const turns = new Map<string, number>()
   const calls = new Map<string, OpenCall>()
+  const callKey = (sessionId: string, callId: string): string => `${sessionId}\0${callId}`
   ctx.on('session/event', (session: SessionLike, event: SessionEventLike) => {
     if (session?.id === undefined) return
     const cwd = session.header?.cwd
@@ -117,8 +124,9 @@ export function installCapture(ctx: Context, engine: RewindEngine): void {
     if (event.type !== 'tool/result') return
     const callId = event.data?.message?.toolCallId
     if (callId === undefined) return
-    const call = calls.get(callId)
-    calls.delete(callId)
+    const key = callKey(session.id, callId)
+    const call = calls.get(key)
+    calls.delete(key)
     if (call === undefined) return
     const subagent = call.subagent
     void engine.captureAfter({
@@ -135,10 +143,10 @@ export function installCapture(ctx: Context, engine: RewindEngine): void {
   ctx.on('tools/pre-execute', async (exec: ToolExecutionLike, next: () => Promise<unknown>) => {
     const session = exec.agent?.session
     const header = session?.header
-    if (session !== undefined && header?.cwd !== undefined) {
+    if (exec.host === undefined && session !== undefined && header?.cwd !== undefined) {
       const subagent = header.origin === 'subagent' || (header.delegationDepth ?? 0) > 0
       const parentSessionId = header.parentSession
-      calls.set(exec.callId, {
+      calls.set(callKey(session.id, exec.callId), {
         sessionId: session.id,
         ...(parentSessionId === undefined ? {} : { parentSessionId }),
         subagent,
@@ -172,16 +180,16 @@ export function installRewindHttp(ctx: Context, engine: RewindEngine): void {
     kind: 'exact',
     path: REWIND_HTTP_PATH,
     auth: 'required',
-    handler: async (request, response) => {
-      await handleRewind(restart, engine, request as HttpRequestLike, response as HttpResponseLike)
+    handler: async (request, response, peer) => {
+      await handleRewind(restart, engine, request as HttpRequestLike, response as HttpResponseLike, peer as WebPeerLike | undefined)
     },
   }), 'dsh-rewind.http')
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: REWIND_MANAGE_PATH,
     auth: 'required',
-    handler: async (request, response) => {
-      await handleManage(engine, request as HttpRequestLike, response as HttpResponseLike)
+    handler: async (request, response, peer) => {
+      await handleManage(engine, request as HttpRequestLike, response as HttpResponseLike, peer as WebPeerLike | undefined)
     },
   }), 'dsh-rewind.manage')
 }
@@ -191,8 +199,10 @@ async function handleRewind(
   engine: RewindEngine,
   request: HttpRequestLike,
   response: HttpResponseLike,
+  peer?: WebPeerLike,
 ): Promise<void> {
   try {
+    assertOwner(peer)
     assertOrigin(request, engine.config.originCheck)
     if (request.method === 'GET') {
       const url = new URL(request.url ?? REWIND_HTTP_PATH, 'http://dsh.local')
@@ -250,8 +260,10 @@ async function handleManage(
   engine: RewindEngine,
   request: HttpRequestLike,
   response: HttpResponseLike,
+  peer?: WebPeerLike,
 ): Promise<void> {
   try {
+    assertOwner(peer)
     assertOrigin(request, engine.config.originCheck)
     if (request.method === 'GET') {
       json(response, 200, { sessions: await engine.usage(), settings: tunableSettings(engine.config), storageDir: engine.config.storageDir })
@@ -370,6 +382,12 @@ function assertOrigin(request: HttpRequestLike, check: 'same-origin' | 'off'): v
   if (parsed.host !== host) throw new RewindError('ORIGIN_REJECTED', 'origin does not match the host')
 }
 
+function assertOwner(peer: WebPeerLike | undefined): void {
+  // Older hosts do not pass a Peer to HTTP handlers; authenticated 0.3 hosts always do.
+  if (peer === undefined) return
+  if (peer.principal?.kind !== 'owner') throw new RewindError('FORBIDDEN', 'rewind requires an owner connection')
+}
+
 function header(request: HttpRequestLike, name: string): string | undefined {
   const value = request.headers?.[name] ?? request.headers?.[name.toLowerCase()]
   const first = Array.isArray(value) ? value[0] : value
@@ -468,7 +486,7 @@ function fail(response: HttpResponseLike, error: unknown): void {
   const code = error instanceof RewindError ? error.code : 'RESTORE_FAILED'
   const status = code === 'NOT_FOUND' ? 404
     : code === 'STALE' || code === 'BUSY' ? 409
-      : code === 'ORIGIN_REJECTED' ? 403
+      : code === 'ORIGIN_REJECTED' || code === 'FORBIDDEN' ? 403
         : code === 'INVALID_ARGUMENTS' || code === 'INVALID_CONFIG' || code === 'UNSAFE_PATH' ? 400
           : 500
   json(response, status, { code, error: error instanceof Error ? error.message : errorText(error) })

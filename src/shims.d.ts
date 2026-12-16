@@ -18,7 +18,11 @@ declare module '@deepseek-ai/cordis' {
         readonly kind: 'exact'
         readonly path: string
         readonly auth?: 'anonymous' | 'required' | 'deny'
-        handler: (request: unknown, response: unknown) => Promise<void>
+        handler: (
+          request: unknown,
+          response: unknown,
+          peer?: { readonly principal?: { readonly kind?: unknown } },
+        ) => Promise<void>
       }): () => void
     }
     sessions: { get(id: string): unknown }

@@ -11,6 +11,7 @@ export const REWIND_CODES = [
   'RELOCATE_FAILED',
   'FORK_FAILED',
   'ORIGIN_REJECTED',
+  'FORBIDDEN',
 ] as const
 
 /** One {@link REWIND_CODES} value. */

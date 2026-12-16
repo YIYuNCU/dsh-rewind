@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { RewindError } from './errors.js'
 import type { ConflictPolicy, OriginCheck, PreviewTrust, ResolvedRewindConfig, RewindConfig, ShellPolicy } from './types.js'
 
-const DEFAULT_SHELL_TOOLS = ['bash', 'shell', 'run_code', 'terminal'] as const
+const DEFAULT_SHELL_TOOLS = ['bash', 'shell', 'run_code', 'terminal', 'pwsh'] as const
 const DEFAULT_PATH_FIELDS = ['file_path', 'path'] as const
 /**
  * Generated and temporary directory names for common languages and tools.

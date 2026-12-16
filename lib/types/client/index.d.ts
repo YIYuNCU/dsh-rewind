@@ -10,8 +10,8 @@ interface ClientContext {
     }) => void): unknown;
     get?(name: string): unknown;
     slots: {
-        inject(name: string, install: () => void): void;
-        register(entry: Record<string, unknown>, component: (props: Record<string, unknown>) => ReactNode): void;
+        inject(name: string, install: () => void | (() => void)): void;
+        register(entry: Record<string, unknown>, component: (props: Record<string, unknown>) => ReactNode): () => void;
     };
     sessions: {
         open?(id: string): void;

@@ -82,8 +82,8 @@ interface ClientContext {
   on?(name: string, listener: (snapshot: { readonly active?: string }) => void): unknown
   get?(name: string): unknown
   slots: {
-    inject(name: string, install: () => void): void
-    register(entry: Record<string, unknown>, component: (props: Record<string, unknown>) => ReactNode): void
+    inject(name: string, install: () => void | (() => void)): void
+    register(entry: Record<string, unknown>, component: (props: Record<string, unknown>) => ReactNode): () => void
   }
   sessions: {
     open?(id: string): void
@@ -294,21 +294,19 @@ export function apply(ctx: ClientContext): void {
   const openRestoredSession = async (sessionId: string, prompt: string): Promise<void> => {
     await openSessionWithDraft(ctx, sessionId, prompt)
   }
-  ctx.slots.inject('conversation.chat.turnTail', () => {
+  ctx.slots.inject('conversation.chat.turnTail', () =>
     ctx.slots.register({
       name: 'conversation.chat.turnTail',
       id: 'dsh-rewind',
       order: 20,
       inject: (sessionId: string) => ({ sessionId, openRestoredSession }),
-    }, RewindTurnButton as (props: Record<string, unknown>) => ReactNode)
-  })
-  ctx.slots.inject('plugins.bundle.config', () => {
+    }, RewindTurnButton as (props: Record<string, unknown>) => ReactNode))
+  ctx.slots.inject('plugins.bundle.config', () =>
     ctx.slots.register({
       name: 'plugins.bundle.config',
       key: 'dsh-rewind',
       inject: () => ({ scope: settingsScope(ctx) }),
-    }, RewindSettingsCard as (props: Record<string, unknown>) => ReactNode)
-  })
+    }, RewindSettingsCard as (props: Record<string, unknown>) => ReactNode))
 }
 
 function turnOf(value: TurnProps['turn']): number | undefined {
@@ -377,8 +375,11 @@ function RewindDialog(props: {
         includeConflicts: checked,
       }),
     }).then(async (result) => {
-      if (result.forkedSessionId !== undefined && result.putPromptInComposer !== false) {
-        await props.openRestoredSession?.(result.forkedSessionId, result.promptText ?? '')
+      if (result.forkedSessionId !== undefined) {
+        await props.openRestoredSession?.(
+          result.forkedSessionId,
+          result.putPromptInComposer === false ? '' : result.promptText ?? '',
+        )
       }
       props.onClose()
     }).catch((caught: unknown) => {
@@ -436,7 +437,8 @@ function RewindSettingsCard({ view, scope }: SettingsProps): ReactNode {
   const [draft, setDraft] = useState<string | undefined>(undefined)
   const [moving, setMoving] = useState(false)
   const [error, setError] = useState<string | undefined>()
-  const value = snapshot.value
+  const value = snapshot.status === 'ready' ? snapshot.value : undefined
+  const editable = value !== undefined && snapshot.writable !== false
   useEffect(() => {
     if (view !== undefined && view !== 'page') return undefined
     let active = true
@@ -516,14 +518,14 @@ function RewindSettingsCard({ view, scope }: SettingsProps): ReactNode {
                   spellCheck={false}
                   value={locationDraft}
                   placeholder={text.storagePlaceholder}
-                  disabled={moving || snapshot.writable === false}
+                  disabled={moving || !editable}
                   onChange={(event) => { setDraft(event.target.value) }}
                 />
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={moving || snapshot.writable === false || locationUnchanged || scope === undefined}
+                  disabled={moving || !editable || locationUnchanged || scope === undefined}
                   onClick={saveLocation}
                 >{moving ? text.storageMoving : text.storageSave}</Button>
               </div>
@@ -532,7 +534,7 @@ function RewindSettingsCard({ view, scope }: SettingsProps): ReactNode {
           {VISIBLE_FIELDS.filter(field => field.group === group).map(field => {
             const labels = text.fields[field.key]
             const current = value[field.key]
-            const disabled = snapshot.writable === false
+            const disabled = !editable
             return (
               <div key={field.key} data-dsh-rewind="row">
                 <div data-dsh-rewind="copy">
