@@ -14,7 +14,12 @@ declare module '@deepseek-ai/cordis' {
     on(name: string, listener: (...args: any[]) => unknown, options?: { readonly prepend?: boolean }): () => void
     get(name: string): unknown
     webServer: {
-      register(route: { readonly kind: 'exact'; readonly path: string; handler: (request: unknown, response: unknown) => Promise<void> }): () => void
+      register(route: {
+        readonly kind: 'exact'
+        readonly path: string
+        readonly auth?: 'anonymous' | 'required' | 'deny'
+        handler: (request: unknown, response: unknown) => Promise<void>
+      }): () => void
     }
     sessions: { get(id: string): unknown }
     sessionQuery: { readSession(id: string): Promise<unknown> }

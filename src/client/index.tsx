@@ -45,7 +45,8 @@ interface SettingsSnapshot {
 interface SettingsScope {
   getSnapshot(): SettingsSnapshot
   subscribe(listener: () => void): () => void
-  set(field: string, value: unknown): Promise<void>
+  /** 0.3's ConfigForm reports acceptance; legacy settings scopes resolve without a result. */
+  set(field: string, value: unknown): Promise<boolean | void>
 }
 
 interface PreviewFile {
@@ -147,6 +148,7 @@ const copy = {
     failed: '回退没有完成。',
     settingsTitle: '设置',
     settingsMissing: '设置服务还没就绪。',
+    settingsSaveFailed: '设置没有保存。',
     storage: '存储目录',
     purge: '清除',
     purgeAll: '清除全部',
@@ -200,6 +202,7 @@ const copy = {
     failed: 'Rewind did not finish.',
     settingsTitle: 'Settings',
     settingsMissing: 'Settings are not available yet.',
+    settingsSaveFailed: 'The setting was not saved.',
     storage: 'Storage directory',
     purge: 'Delete',
     purgeAll: 'Delete all',
@@ -456,7 +459,11 @@ function RewindSettingsCard({ view, scope }: SettingsProps): ReactNode {
       .catch((caught: unknown) => { setError(messageOf(caught)) })
   }
   const write = (key: string, next: boolean | number | string): void => {
-    void scope?.set(key, next).catch((caught: unknown) => { setError(messageOf(caught)) })
+    if (scope === undefined) return
+    setError(undefined)
+    void scope.set(key, next).then((accepted) => {
+      if (accepted === false) setError(text.settingsSaveFailed)
+    }).catch((caught: unknown) => { setError(messageOf(caught)) })
   }
   const locationLabel = text.fields.storageDir ?? ['', '']
   const locationDraft = draft ?? storageDir
@@ -469,14 +476,16 @@ function RewindSettingsCard({ view, scope }: SettingsProps): ReactNode {
     setError(undefined)
     void (async () => {
       try {
-        await scope.set('storageDir', requested)
+        const accepted = await scope.set('storageDir', requested)
+        if (accepted === false) throw new Error(text.settingsSaveFailed)
         try {
           await requestJson('/dsh-rewind/manage', {
             method: 'POST',
             body: JSON.stringify({ action: 'relocate', storageDir: requested }),
           })
         } catch (moveError) {
-          await scope.set('storageDir', previous).catch(() => undefined)
+          const rolledBack = await scope.set('storageDir', previous).catch(() => false)
+          if (rolledBack === false) throw new Error(`${messageOf(moveError)}; ${text.settingsSaveFailed}`)
           throw moveError
         }
         setDraft(undefined)

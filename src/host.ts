@@ -171,6 +171,7 @@ export function installRewindHttp(ctx: Context, engine: RewindEngine): void {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: REWIND_HTTP_PATH,
+    auth: 'required',
     handler: async (request, response) => {
       await handleRewind(restart, engine, request as HttpRequestLike, response as HttpResponseLike)
     },
@@ -178,6 +179,7 @@ export function installRewindHttp(ctx: Context, engine: RewindEngine): void {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: REWIND_MANAGE_PATH,
+    auth: 'required',
     handler: async (request, response) => {
       await handleManage(engine, request as HttpRequestLike, response as HttpResponseLike)
     },
